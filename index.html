@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#4f7f78">
+<title>Study stopwatch</title>
+<meta name="claude:search" content="A calm, minimalist study stopwatch with start, pause and stop buttons in soft ambient colors. It logs study sessions, counts days studied and streaks, and reports how today, this week and this month compare with earlier ones. A focus timer and study tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e8eeec;--a:#bcd8d0;--b:#d3cde6;--ink:#2f4246;--soft:#566a6e;--card:#ffffff80;--acc:#4f7f78;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#172124;--a:#1f4a48;--b:#342f52;--ink:#dbe7e4;--soft:#9db2b1;--card:#ffffff0d;--acc:#8fc2b6;--on:#13201f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#172124;--a:#1f4a48;--b:#342f52;--ink:#dbe7e4;--soft:#9db2b1;--card:#ffffff0d;--acc:#8fc2b6;--on:#13201f}
+*{box-sizing:border-box;margin:0}
+body{font-family:Outfit,system-ui,sans-serif;font-weight:300;color:var(--ink);background:var(--bg);min-height:100vh;text-align:center}
+.glow{position:fixed;inset:0;background:radial-gradient(60% 50% at 25% 20%,var(--a),transparent),radial-gradient(60% 55% at 80% 75%,var(--b),transparent);animation:drift 24s ease-in-out infinite alternate;z-index:-1}
+@keyframes drift{to{transform:translate(4%,-3%) scale(1.12)}}
+main{max-width:30rem;margin:auto;padding:2.5rem 1.25rem}
+.orb{width:min(19rem,80vw);aspect-ratio:1;border-radius:50%;margin:0 auto 2rem;display:grid;place-content:center;background:var(--card);box-shadow:0 0 70px var(--a)}
+.run .orb{animation:breathe 8s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:0 0 110px 20px var(--b);transform:scale(1.025)}}
+#time{font-size:clamp(2.8rem,14vw,3.8rem);font-weight:200;font-variant-numeric:tabular-nums}
+p,small{color:var(--soft)}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--acc);border-radius:2rem;padding:.6rem 1.5rem;margin:.25rem;cursor:pointer}
+button.main{background:var(--acc);color:var(--on)}
+button:disabled{opacity:.4;cursor:default}
+h2{font-weight:300;font-size:1.3rem;margin:3rem 0 1rem}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:1rem;font-variant-numeric:tabular-nums}
+td,th{padding:.7rem .4rem;font-weight:300;font-size:.95rem}
+th{color:var(--soft)}
+#bars{display:flex;gap:.5rem;align-items:flex-end;height:9rem;margin-top:1.5rem}
+#bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;font-size:.75rem;color:var(--soft)}
+#bars i{display:block;background:var(--acc);border-radius:.4rem;min-height:2px;margin:.2rem 0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body><div class="glow"></div>
+<main>
+<div class="orb"><div id="time" role="timer">00:00:00</div><p id="state">Ready when you are</p></div>
+<button class="main" id="start">Start</button><button id="pause">Pause</button><button id="stop">Stop</button>
+<p id="msg" aria-live="polite" style="margin-top:.75rem"></p>
+<h2>Your study report</h2>
+<p id="days"></p>
+<div id="bars"></div>
+<h2>Compared with before</h2>
+<table id="cmp"></table>
+<p id="note" style="margin-top:1rem"></p><p><small id="where">Saved on this phone</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let sessions=read('study-sessions',{}), cur=read('study-current',null), col=null;
+const key=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+const ago=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return d};
+const elapsed=()=>cur?cur.ms+(cur.since?Date.now()-cur.since:0):0;
+const clock=ms=>{const s=Math.floor(ms/1000);return[s/3600,s/60%60,s%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':')};
+const nice=ms=>{const m=Math.round(ms/60000);return m<60?m+'m':Math.floor(m/60)+'h '+m%60+'m'};
+function tick(){
+  $('time').textContent=clock(elapsed());
+  const run=!!(cur&&cur.since);
+  document.body.classList.toggle('run',run);
+  $('state').textContent=run?'Studying':cur?'Paused':'Ready when you are';
+  $('start').textContent=cur&&!run?'Resume':'Start';
+  $('start').disabled=run;$('pause').disabled=!run;$('stop').disabled=!cur;
+}
+function report(){
+  const all=Object.values(sessions), byDay={};
+  all.forEach(s=>{const k=key(new Date(s.at));byDay[k]=(byDay[k]||0)+s.ms});
+  const day=n=>byDay[key(ago(n))]||0;
+  const sum=(from,len)=>{let t=0;for(let i=from;i<from+len;i++)t+=day(i);return t};
+  let streak=0,i=day(0)?0:1;while(day(i)){streak++;i++}
+  const n=Object.keys(byDay).length,total=all.reduce((t,s)=>t+s.ms,0);
+  $('days').textContent=n?`${n} day${n>1?'s':''} studied, ${streak}-day streak, ${nice(total)} in total, ${nice(total/n)} per study day`:'Press Start, then Stop, to log your first session.';
+  const max=Math.max(1,...[0,1,2,3,4,5,6].map(day));
+  $('bars').innerHTML=[6,5,4,3,2,1,0].map(d=>`<div><span>${day(d)?nice(day(d)):''}</span><i style="height:${day(d)/max*75}%"></i>${ago(d).toLocaleDateString('en',{weekday:'short'})}</div>`).join('');
+  const wd=(new Date().getDay()+6)%7+1, now=new Date(), md=now.getDate();
+  const prevLen=new Date(now.getFullYear(),now.getMonth(),0).getDate();
+  const last=all.sort((a,b)=>b.at-a.at);
+  const rows=[['Day',day(0),day(1)],['Week',sum(0,wd),sum(wd,7)],['Month',sum(0,md),sum(md,prevLen)],['Session',last[0]?.ms||0,last[1]?.ms||0]];
+  $('cmp').innerHTML='<tr><th></th><th>Now</th><th>Previous</th><th>Change</th></tr>'+rows.map(([l,a,b])=>`<tr><th>${l}</th><td>${nice(a)}</td><td>${nice(b)}</td><td>${a>=b?'+':'−'}${nice(Math.abs(a-b))}</td></tr>`).join('');
+  $('note').textContent='Now means today, this week (from Monday), this month and your latest session. Week and month are still in progress.';
+}
+function save(){write('study-current',cur);tick()}
+$('start').onclick=()=>{if(!cur)cur={at:Date.now(),ms:0};cur.since=Date.now();$('msg').textContent='';save()};
+$('pause').onclick=()=>{cur.ms=elapsed();cur.since=null;save()};
+$('stop').onclick=()=>{
+  const s={at:cur.at,ms:elapsed()};cur=null;save();
+  if(s.ms<1000)return;
+  sessions[s.at]=s;write('study-sessions',sessions);push(s);report();
+  $('msg').textContent='Session saved: '+nice(s.ms);
+};
+function push(){}
+tick();report();setInterval(tick,250);
+navigator.serviceWorker?.register('sw.js');navigator.storage?.persist?.();
+</script></body></html>
